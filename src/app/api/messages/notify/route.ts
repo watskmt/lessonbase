@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { getStaffStudioId } from "@/lib/api-auth";
 import { sendEmail } from "@/lib/email/sender";
 import { messageNotificationEmail } from "@/lib/email/templates";
 
@@ -13,6 +14,9 @@ function createServiceClient() {
 
 export async function POST(req: NextRequest) {
   try {
+    const staffStudioId = await getStaffStudioId();
+    if (!staffStudioId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
     const { messageId } = await req.json();
     const supabase = createServiceClient();
 
@@ -21,7 +25,8 @@ export async function POST(req: NextRequest) {
       .from("messages")
       .select("*, studios(name), studio_users(name)")
       .eq("id", messageId)
-      .single();
+      .eq("studio_id", staffStudioId)
+      .maybeSingle();
 
     if (!message) return NextResponse.json({ error: "Message not found" }, { status: 404 });
 

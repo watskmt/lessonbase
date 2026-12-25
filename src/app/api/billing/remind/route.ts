@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { getStaffStudioId } from "@/lib/api-auth";
 import { sendEmail } from "@/lib/email/sender";
 import { paymentReminderEmail } from "@/lib/email/templates";
 
@@ -19,11 +20,12 @@ function createServiceClient() {
 
 export async function POST(req: NextRequest) {
   const auth = req.headers.get("authorization");
-  const isCron = auth === `Bearer ${process.env.CRON_SECRET}`;
+  const isCron = !!process.env.CRON_SECRET && auth === `Bearer ${process.env.CRON_SECRET}`;
 
-  // Cron でなければ Supabase Auth でチェック（手動送信）
-  if (!isCron) {
-    // 認証チェックは省略（実装済みのサーバークライアントで）
+  // Cron でなければ、ログイン中のスタッフが自分の教室の分だけ送れる
+  const staffStudioId = isCron ? null : await getStaffStudioId();
+  if (!isCron && !staffStudioId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const body = await req.json();
@@ -35,6 +37,7 @@ export async function POST(req: NextRequest) {
     .eq("status", "pending")
     .not("due_date", "is", null);
 
+  if (staffStudioId) query = query.eq("studio_id", staffStudioId);
   if (body.invoiceId) {
     query = query.eq("id", body.invoiceId);
   } else if (body.studioId) {

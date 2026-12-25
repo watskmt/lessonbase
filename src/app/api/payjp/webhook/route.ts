@@ -33,8 +33,8 @@ export async function POST(req: NextRequest) {
   const signature = req.headers.get("x-payjp-signature") ?? "";
   const secret = process.env.PAYJP_WEBHOOK_SECRET ?? "";
 
-  // 本番では署名検証を必ず有効に（開発時はシークレット未設定でもスキップ）
-  if (secret && !verifyWebhookSignature(body, signature, secret)) {
+  // シークレットが未設定のときも受け付けない
+  if (!secret || !verifyWebhookSignature(body, signature, secret)) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 

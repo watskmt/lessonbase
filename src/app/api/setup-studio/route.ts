@@ -19,6 +19,15 @@ export async function POST(req: NextRequest) {
 
     const supabase = createServiceClient();
 
+    // 今登録したばかりの、教室をまだ持たない本人の ID だけを受け付ける
+    const { data: { user } } = await supabase.auth.admin.getUserById(authId);
+    const isNew = user && Date.now() - Date.parse(user.created_at) < 60 * 60 * 1000;
+    if (!isNew || user.email?.toLowerCase() !== String(email).toLowerCase()) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const { data: existing } = await supabase.from("studio_users").select("id").eq("auth_id", authId).maybeSingle();
+    if (existing) return NextResponse.json({ error: "Studio already exists" }, { status: 409 });
+
     // 1. Studio を作成
     const { data: studio, error: studioError } = await supabase
       .from("studios")
