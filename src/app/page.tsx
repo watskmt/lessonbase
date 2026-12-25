@@ -1,84 +1,56 @@
-import { createClient } from "@/lib/supabase/server";
+"use client";
+
 import { CheckCircle2, XCircle, AlertCircle, Users, CalendarCheck, TrendingUp, Clock } from "lucide-react";
-import { respondToReschedule } from "@/actions/reschedule";
+import { useState } from "react";
+import Link from "next/link";
+import { useStaff } from "@/components/AppShell";
+import { Notice, Status } from "@/components/ui";
+import { shortDate, ymd } from "@/lib/dates";
+import { db, messageOf, must } from "@/lib/db";
+import { useLoad } from "@/lib/useLoad";
 
-export default async function Dashboard() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+type Named = { name: string } | null;
+interface Lesson { date: string; classes: Named }
 
-  const { data: studioUser } = await supabase
-    .from("studio_users")
-    .select("studio_id, studios(name, billing_day)")
-    .eq("auth_id", user!.id)
-    .single();
-
-  const studioId = studioUser?.studio_id;
-  const studioName = (studioUser?.studios as unknown as { name: string } | null)?.name ?? "教室";
-
+export default function Dashboard() {
+  const { staff } = useStaff();
+  const studioName = staff.studios.name;
   const today = new Date();
-  // const todayStr = today.toISOString().split("T")[0];
-  const todayDow = today.getDay();
-
-  // 並列で全データを取得
-  const [studentsRes, todayLessonsRes, unpaidRes, salesRes, alertsRes, rescheduleRes] =
-    await Promise.all([
-      // 生徒数
-      supabase
-        .from("students")
-        .select("id, status")
-        .eq("studio_id", studioId),
-
-      // 今日の授業
-      supabase
-        .from("classes")
-        .select("id, name, start_time, end_time, class_enrollments(id)")
-        .eq("studio_id", studioId)
-        .eq("day_of_week", todayDow)
-        .order("start_time"),
-
-      // 未払い
-      supabase
-        .from("invoices")
-        .select("id, amount, students(name), due_date")
-        .eq("studio_id", studioId)
-        .eq("status", "pending"),
-
-      // 今月の売上
-      supabase
-        .from("invoices")
-        .select("amount")
-        .eq("studio_id", studioId)
-        .eq("status", "paid")
-        .gte("paid_at", new Date(today.getFullYear(), today.getMonth(), 1).toISOString()),
-
-      // 失敗した請求
-      supabase
-        .from("invoices")
-        .select("id, students(name), failed_at")
-        .eq("studio_id", studioId)
-        .eq("status", "failed")
-        .order("failed_at", { ascending: false })
-        .limit(5),
-
-      // 振替申請
-      supabase
-        .from("reschedule_requests")
-        .select("id, students(name), attendance(lessons(date, classes(name))), target_lesson_id")
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(5),
+  const { data, error, reload } = useLoad(async () => {
+    const [students, todayClasses, unpaid, sales, failed, requests] = await Promise.all([
+      must<{ id: string }[]>(db.from("students").select("id").eq("status", "active")),
+      must<{ id: string; name: string; start_time: string; class_enrollments: { left_at: string | null }[] }[]>(
+        db.from("classes").select("id, name, start_time, class_enrollments(left_at)").eq("day_of_week", today.getDay()).order("start_time")),
+      must<{ id: string; due_date: string | null; students: Named }[]>(db.from("invoices").select("id, due_date, students(name)").eq("status", "pending").order("due_date")),
+      must<{ amount: number }[]>(db.from("invoices").select("amount").eq("status", "paid").gte("paid_at", new Date(today.getFullYear(), today.getMonth(), 1).toISOString())),
+      must<{ id: string; students: Named }[]>(db.from("invoices").select("id, students(name)").eq("status", "failed").order("failed_at", { ascending: false }).limit(5)),
+      must<{ id: string; note: string | null; students: Named; attendance: { lessons: Lesson } | null; lessons: Lesson | null }[]>(
+        db.from("reschedule_requests").select("id, note, students(name), attendance(lessons(date, classes(name))), lessons(date, classes(name))").eq("status", "pending").order("created_at")),
     ]);
+    return { students, todayClasses, unpaid, sales, failed, requests };
+  }, ymd(today));
+  const [failure, setFailure] = useState("");
+  if (!data) return <Status error={error} />;
 
-  const activeStudents = studentsRes.data?.filter(s => s.status === "active").length ?? 0;
-  const totalSales = salesRes.data?.reduce((sum, i) => sum + i.amount, 0) ?? 0;
-  const unpaidCount = unpaidRes.data?.length ?? 0;
-  const todayClasses = todayLessonsRes.data ?? [];
-  const rescheduleRequests = rescheduleRes.data ?? [];
+  const respond = async (id: string, status: "approved" | "rejected") => {
+    setFailure("");
+    try {
+      await must(db.from("reschedule_requests").update({ status, responded_at: new Date().toISOString() }).eq("id", id).eq("status", "pending"));
+      await reload();
+    } catch (e) { setFailure(messageOf(e)); }
+  };
+
+  const { todayClasses, requests: rescheduleRequests } = data;
+  const activeStudents = data.students.length;
+  const totalSales = data.sales.reduce((sum, i) => sum + i.amount, 0);
+  const unpaidCount = data.unpaid.length;
+  const nowTime = today.toTimeString().slice(0, 5);
+  const next = todayClasses.find((c) => c.start_time.slice(0, 5) >= nowTime);
 
   const stats = [
     { label: "在籍生徒数", value: String(activeStudents), unit: "名", icon: Users, color: "bg-indigo-50 text-indigo-600", sub: "" },
-    { label: "今月の未払い", value: String(unpaidCount), unit: "件", icon: AlertCircle, color: "bg-red-50 text-red-500", sub: unpaidCount > 0 ? "要対応" : "なし" },
-    { label: "今日の授業", value: String(todayClasses.length), unit: "コマ", icon: CalendarCheck, color: "bg-emerald-50 text-emerald-600", sub: todayClasses[0] ? `次: ${todayClasses[0].start_time.slice(0, 5)}〜` : "" },
+    { label: "未払い", value: String(unpaidCount), unit: "件", icon: AlertCircle, color: "bg-red-50 text-red-500", sub: unpaidCount > 0 ? "要対応" : "なし" },
+    { label: "今日の授業", value: String(todayClasses.length), unit: "コマ", icon: CalendarCheck, color: "bg-emerald-50 text-emerald-600", sub: next ? `次: ${next.start_time.slice(0, 5)}〜` : "" },
     { label: "今月の売上", value: totalSales.toLocaleString(), unit: "円", icon: TrendingUp, color: "bg-amber-50 text-amber-600", sub: "" },
   ];
 
@@ -125,7 +97,7 @@ export default async function Dashboard() {
           ) : (
             <div className="divide-y divide-slate-100">
               {todayClasses.map((c) => {
-                const enrollCount = (c.class_enrollments as { id: string }[] | null)?.length ?? 0;
+                const enrollCount = c.class_enrollments.filter((e) => !e.left_at).length;
                 return (
                   <div key={c.id} className="flex items-center px-6 py-4 gap-4">
                     <div className="flex items-center gap-2 w-16">
@@ -136,9 +108,9 @@ export default async function Dashboard() {
                       <p className="text-sm font-medium text-slate-800">{c.name}</p>
                       <p className="text-xs text-slate-400">{enrollCount}名</p>
                     </div>
-                    <a href="/attendance" className="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-700 transition-colors">
+                    <Link href="/attendance" className="text-xs bg-indigo-600 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-700 transition-colors">
                       出欠入力
-                    </a>
+                    </Link>
                   </div>
                 );
               })}
@@ -158,12 +130,12 @@ export default async function Dashboard() {
               )}
             </div>
             <div className="divide-y divide-slate-100">
-              {unpaidRes.data?.slice(0, 3).map((inv) => (
+              {data.unpaid.slice(0, 3).map((inv) => (
                 <div key={inv.id} className="px-5 py-3.5 flex gap-3">
                   <XCircle size={16} className="text-red-400 mt-0.5 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-slate-700 leading-relaxed">
-                      {(inv.students as unknown as { name: string } | null)?.name} の月謝が未払いです
+                      {inv.students?.name} の月謝が未払いです
                     </p>
                     <p className="text-xs text-slate-400 mt-0.5">
                       期日: {inv.due_date ?? "未設定"}
@@ -171,17 +143,17 @@ export default async function Dashboard() {
                   </div>
                 </div>
               ))}
-              {alertsRes.data?.slice(0, 2).map((inv) => (
+              {data.failed.slice(0, 2).map((inv) => (
                 <div key={inv.id} className="px-5 py-3.5 flex gap-3">
                   <AlertCircle size={16} className="text-amber-400 mt-0.5 shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-slate-700 leading-relaxed">
-                      {(inv.students as unknown as { name: string } | null)?.name} の引き落としが失敗しました
+                      {inv.students?.name} の引き落としが失敗しました
                     </p>
                   </div>
                 </div>
               ))}
-              {unpaidCount === 0 && (alertsRes.data?.length ?? 0) === 0 && (
+              {unpaidCount === 0 && data.failed.length === 0 && (
                 <div className="px-5 py-4 text-center">
                   <CheckCircle2 size={16} className="text-emerald-500 mx-auto mb-1" />
                   <p className="text-xs text-slate-400">アラートはありません</p>
@@ -196,31 +168,32 @@ export default async function Dashboard() {
               <h2 className="font-semibold text-slate-800">振替申請</h2>
               <span className="text-xs text-indigo-600 font-medium">{rescheduleRequests.length}件</span>
             </div>
+            <Notice notice={failure ? { ok: false, text: failure } : null} />
             {rescheduleRequests.length === 0 ? (
               <div className="px-5 py-4 text-center text-xs text-slate-400">申請はありません</div>
             ) : (
               <div className="divide-y divide-slate-100">
                 {rescheduleRequests.map((r) => {
-                  const studentName = (r.students as unknown as { name: string } | null)?.name ?? "—";
+                  const studentName = r.students?.name ?? "—";
                   return (
                     <div key={r.id} className="px-5 py-3.5">
                       <div className="flex items-center justify-between mb-1.5">
                         <p className="text-sm font-medium text-slate-800">{studentName}</p>
                         <span className="text-xs bg-amber-50 text-amber-600 px-2 py-0.5 rounded-full">承認待ち</span>
                       </div>
+                      <p className="text-xs text-slate-500">
+                        {r.attendance && shortDate(r.attendance.lessons.date)} → {r.lessons ? `${shortDate(r.lessons.date)} ${r.lessons.classes?.name ?? ""}` : "振替先未定"}
+                      </p>
+                      {r.note && <p className="text-xs text-slate-400 mt-0.5">{r.note}</p>}
                       <div className="flex gap-2 mt-2.5">
-                        <form action={async () => { "use server"; await respondToReschedule(r.id, "approved"); }}>
-                          <button className="flex-1 text-xs bg-indigo-600 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-1">
+                        <button onClick={() => respond(r.id, "approved")} className="flex-1 text-xs bg-indigo-600 text-white px-3 py-1.5 rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-1">
                             <CheckCircle2 size={12} />
                             承認
                           </button>
-                        </form>
-                        <form action={async () => { "use server"; await respondToReschedule(r.id, "rejected"); }}>
-                          <button className="flex-1 text-xs border border-slate-200 text-slate-600 px-3 py-1.5 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1">
+                        <button onClick={() => respond(r.id, "rejected")} className="flex-1 text-xs border border-slate-200 text-slate-600 px-3 py-1.5 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1">
                             <XCircle size={12} />
                             却下
                           </button>
-                        </form>
                       </div>
                     </div>
                   );

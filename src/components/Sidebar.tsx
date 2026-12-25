@@ -14,7 +14,8 @@ import {
   LogOut,
 } from "lucide-react";
 import clsx from "clsx";
-import { createClient } from "@/lib/supabase/client";
+import { db } from "@/lib/db";
+import { useStaff } from "@/components/AppShell";
 
 const nav = [
   { href: "/", label: "ダッシュボード", icon: LayoutDashboard },
@@ -28,10 +29,10 @@ const nav = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { staff } = useStaff();
 
   const handleLogout = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await db.auth.signOut();
     window.location.href = "/login";
   };
 
@@ -48,13 +49,13 @@ export default function Sidebar() {
       {/* Studio name */}
       <div className="px-6 py-3 border-b border-slate-100">
         <p className="text-xs text-slate-400">教室</p>
-        <p className="text-sm font-medium text-slate-700 truncate">山田ピアノ教室</p>
+        <p className="text-sm font-medium text-slate-700 truncate">{staff.studios.name}</p>
       </div>
 
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 space-y-0.5">
         {nav.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href;
+          const active = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
           return (
             <Link
               key={href}
@@ -77,11 +78,11 @@ export default function Sidebar() {
       <div className="px-4 py-4 border-t border-slate-200">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm">
-            山
+            {staff.name[0]}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-slate-700 truncate">山田 花子</p>
-            <p className="text-xs text-slate-400 truncate">オーナー</p>
+            <p className="text-sm font-medium text-slate-700 truncate">{staff.name}</p>
+            <p className="text-xs text-slate-400 truncate">{staff.role === "owner" ? "オーナー" : "講師"}</p>
           </div>
         </div>
         <button

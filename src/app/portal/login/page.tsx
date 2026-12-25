@@ -1,15 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import { db } from "@/lib/db";
 import { GraduationCap, Mail, ArrowRight, CheckCircle2 } from "lucide-react";
 
 export default function PortalLoginPage() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSent(true);
+    setLoading(true);
+    setError("");
+    const { error } = await db.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: `${location.origin}/auth/callback` },
+    });
+    setLoading(false);
+    if (error) setError("メールを送れませんでした。時間をおいてもう一度お試しください。");
+    else setSent(true);
   };
 
   if (sent) {
@@ -73,8 +85,10 @@ export default function PortalLoginPage() {
               </div>
             </div>
 
+            {error && <p className="text-sm text-red-600">{error}</p>}
             <button
               type="submit"
+              disabled={loading}
               className="w-full bg-indigo-600 text-white py-3 rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
             >
               ログインリンクを送る

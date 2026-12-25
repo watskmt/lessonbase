@@ -19,11 +19,10 @@ Lessonbase は、教室運営者（スタジオ）と保護者の双方が利用
 
 | 技術 | バージョン | 用途 |
 |------|-----------|------|
-| [Next.js](https://nextjs.org/) | 16.1.7 | App Router / Server Actions / API Routes |
+| [Next.js](https://nextjs.org/) | 16.1.7 | App Router（静的ファイルとして書き出し） |
 | [React](https://react.dev/) | 19.2.3 | UI コンポーネント |
 | [TypeScript](https://www.typescriptlang.org/) | 5.x | 型安全な開発 |
 | [Tailwind CSS](https://tailwindcss.com/) | 4.x | ユーティリティファーストの CSS |
-| [Radix UI](https://www.radix-ui.com/) | 最新 | アクセシブルな UI プリミティブ（Dialog / Select / Toast） |
 | [Lucide React](https://lucide.dev/) | 最新 | アイコン |
 | [clsx](https://github.com/lukeed/clsx) | 最新 | 条件付きクラス名生成 |
 
@@ -31,23 +30,21 @@ Lessonbase は、教室運営者（スタジオ）と保護者の双方が利用
 
 | 技術 | 用途 |
 |------|------|
-| Next.js App Router (Server Actions) | フォーム処理・DB 操作のサーバーサイドロジック |
-| Next.js API Routes | Webhook 受信・外部サービス連携 |
-| Next.js Middleware | 認証・ルートガード |
+| Cloudflare Workers（`worker/`） | メール送信、決済、保護者ポータルの API |
 
 ### データベース / 認証
 
 | 技術 | 用途 |
 |------|------|
 | [Supabase](https://supabase.com/) | PostgreSQL データベース・認証（Auth）・Row Level Security |
-| `@supabase/ssr` | サーバーサイドでのセッション管理 |
+| `@supabase/ssr` | ブラウザでのログイン状態の管理 |
 | `@supabase/supabase-js` | クライアントサイドの Supabase 操作 |
 
 ### 決済
 
 | 技術 | 用途 |
 |------|------|
-| [PAY.JP](https://pay.jp/) | クレジットカード決済・月謝サブスクリプション・臨時請求 |
+| [PAY.JP](https://pay.jp/) | クレジットカード決済（月謝・臨時請求） |
 | PAY.JP Webhook | 決済イベント（成功 / 失敗）のリアルタイム処理 |
 
 ### メール
@@ -60,12 +57,8 @@ Lessonbase は、教室運営者（スタジオ）と保護者の双方が利用
 
 | 技術 | 用途 |
 |------|------|
-| [CoreServer](https://www.coreserver.jp/) | 共有ホスティングサーバー |
-| [PM2](https://pm2.keymetrics.io/) | Node.js プロセス管理・自動再起動 |
-| Apache + mod_proxy | リバースプロキシ（80/443 → Node.js port 3000） |
-| rsync | ビルド成果物のサーバー転送 |
-| GitHub Actions | CI/CD（ビルド・デプロイの自動化） |
-| Node.js | 24.x |
+| Cloudflare Workers | 画面（静的ファイル）の配信と API |
+| GitHub Actions | テスト、ビルド、公開 |
 
 ### テスト
 
@@ -77,33 +70,10 @@ Lessonbase は、教室運営者（スタジオ）と保護者の双方が利用
 
 ## アーキテクチャ
 
-```
-┌─────────────────────────────────┐
-│         Next.js App Router       │
-│                                  │
-│  ┌──────────┐  ┌──────────────┐ │
-│  │  Studio  │  │   Portal     │ │
-│  │  管理画面 │  │  保護者ポータル│ │
-│  └──────────┘  └──────────────┘ │
-│                                  │
-│  ┌──────────────────────────┐   │
-│  │      Middleware           │   │
-│  │  認証チェック / ルートガード │   │
-│  └──────────────────────────┘   │
-│                                  │
-│  ┌──────────┐  ┌─────────────┐  │
-│  │  Server  │  │  API Routes │  │
-│  │  Actions │  │  /api/*     │  │
-│  └──────────┘  └─────────────┘  │
-└──────────┬──────────────────────┘
-           │
-    ┌──────┴──────────────────┐
-    │                         │
-┌───┴────┐   ┌────────┐  ┌───┴────┐
-│Supabase│   │PAY.JP  │  │Resend  │
-│DB / Auth│  │決済    │  │メール  │
-└────────┘   └────────┘  └────────┘
-```
+- 画面: `out/` の静的ファイル。スタッフ画面はブラウザから Supabase を直接読み書きする（範囲は RLS）
+- API: `worker/`。Supabase の秘密キー、Resend、PAY.JP を使う処理だけ
+
+詳しくは [docs/backend.md](docs/backend.md)、選んだ理由は [docs/decisions.md](docs/decisions.md)。
 
 ---
 
@@ -114,7 +84,7 @@ Lessonbase は、教室運営者（スタジオ）と保護者の双方が利用
 #### 生徒管理
 - 生徒の登録・編集・在籍ステータス管理（在籍 / 休会 / 退会）
 - 保護者情報の管理（メール・電話・続柄）
-- 保護者ポータルへの招待メール送信（7日間有効のトークン付き URL）
+- 保護者ポータルへの招待メール送信（保護者はメールで届くリンクからログイン）
 
 #### クラス管理
 - クラスの作成・編集・削除
@@ -123,13 +93,12 @@ Lessonbase は、教室運営者（スタジオ）と保護者の双方が利用
 
 #### 出席管理
 - レッスンごとの出席記録（出席 / 欠席 / 振替 / 未記録）
-- 一括出席記録
 - 振替申請の承認・却下
 - 出席率の自動計算
 
 #### 請求管理
-- 月謝の一括生成（PAY.JP サブスクリプション対応）
-- 臨時請求（発表会費・教材費など）の即時課金
+- 月謝の一括生成（受講クラスの合計を生徒ごとに1件）
+- 臨時請求（発表会費・教材費など）の作成
 - 未払い請求への催促メール送信
 - 請求ステータス管理（未払い / 支払済 / 失敗 / キャンセル）
 
@@ -173,39 +142,11 @@ Studio（教室）
 ## ディレクトリ構成
 
 ```
-src/
-├── app/
-│   ├── (studio)/          # スタジオ管理画面
-│   │   ├── login/
-│   │   └── signup/
-│   ├── api/               # API Routes
-│   │   ├── billing/       # 請求生成・催促
-│   │   ├── guardians/     # 保護者招待
-│   │   ├── messages/      # メール通知
-│   │   ├── payjp/         # PAY.JP 連携・Webhook
-│   │   └── setup-studio/  # 初期設定
-│   ├── portal/            # 保護者ポータル
-│   ├── attendance/        # 出席管理
-│   ├── billing/           # 請求管理
-│   ├── classes/           # クラス管理
-│   ├── messages/          # メッセージ
-│   ├── settings/          # 設定
-│   └── students/          # 生徒管理
-├── actions/               # Server Actions
-│   ├── attendance.ts
-│   ├── classes.ts
-│   ├── messages.ts
-│   ├── reschedule.ts
-│   └── students.ts
-├── components/            # UI コンポーネント
-├── lib/
-│   ├── email/             # メールテンプレート・送信
-│   ├── supabase/          # Supabase クライアント
-│   ├── payjp.ts           # PAY.JP ヘルパー
-│   └── utils.ts           # 汎用ユーティリティ
-├── types/
-│   └── index.ts           # 型定義
-└── middleware.ts           # 認証ミドルウェア
+src/app/         画面（portal/ は保護者ポータル）
+src/components/  画面の部品
+src/lib/         Supabase、日付、請求の計算、メールの文面
+worker/          API
+supabase/        表の定義とアクセス制限
 ```
 
 ---
@@ -214,37 +155,33 @@ src/
 
 ### 必要条件
 
-- Node.js 24.x
+- Node.js 22 以上
 - npm
 
 ### 環境変数
 
-`.env.local` を作成して以下を設定してください。
+`.env.local`（画面）:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
+```
+
+`.dev.vars`（API）:
+
+```env
+SUPABASE_URL=
 SUPABASE_SECRET_KEY=
 RESEND_API_KEY=
-NEXT_PUBLIC_APP_URL=
 PAYJP_WEBHOOK_SECRET=
-CRON_SECRET=
 ```
 
 ### 開発サーバーの起動
 
 ```bash
 npm install
-npm run dev
-```
-
-[http://localhost:3000](http://localhost:3000) で動作します。
-
-### ビルド
-
-```bash
-npm run build
-npm run start
+npm run build && npx wrangler dev   # API（8787）
+npm run dev                         # 画面（3000）。/api は 8787 へ転送
 ```
 
 ---
@@ -266,12 +203,7 @@ npm run test:coverage
 
 ## CI/CD
 
-`main` ブランチへの push をトリガーに GitHub Actions が以下を実行します。
-
-1. Node.js 24 環境でビルド
-2. rsync でビルド成果物を CoreServer へ転送
-3. SSH でサーバー上の依存関係をインストール
-4. PM2 でアプリケーションを再起動
+`main` か `cloudflare-workers` への push で、GitHub Actions がテスト、ビルド、Cloudflare への公開を行います。
 
 ---
 

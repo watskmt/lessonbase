@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GraduationCap, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { signInWithEmail, resolveDemoCredentials } from "@/lib/auth";
+import { loadStaff } from "@/components/AppShell";
 import Link from "next/link";
 
 export default function LoginPage() {
@@ -12,6 +13,13 @@ const [email, setEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    // メールのリンクから戻ったときの失敗を伝える
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (location.search.includes("error=auth")) setError("ログインできませんでした。リンクを申し込んだときと同じブラウザで開くか、もう一度お試しください。");
+    loadStaff().then((staff) => { if (staff) location.replace("/"); }).catch(() => {});
+  }, []);
 
   const demoCredentials = resolveDemoCredentials(
     process.env.NEXT_PUBLIC_DEMO_EMAIL,

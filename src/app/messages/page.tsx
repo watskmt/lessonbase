@@ -1,149 +1,124 @@
-import { Send, Users, ChevronRight, CheckCheck, Check } from "lucide-react";
+"use client";
 
-const messages = [
-  {
-    id: 1,
-    title: "3月の発表会について",
-    target: "全員",
-    sent: "3/15 10:00",
-    readCount: 38,
-    totalCount: 42,
-    preview: "3月28日（土）14:00より発表会を開催いたします。お子様のご参加をお待ちしております。",
-  },
-  {
-    id: 2,
-    title: "【重要】3/19（水）休講のお知らせ",
-    target: "初級ピアノ A・B",
-    sent: "3/14 18:30",
-    readCount: 14,
-    totalCount: 14,
-    preview: "講師体調不良のため、3月19日の授業を休講とさせていただきます。振替授業の日程は別途ご連絡します。",
-  },
-  {
-    id: 3,
-    title: "4月からの月謝改定について",
-    target: "全員",
-    sent: "3/10 09:00",
-    readCount: 40,
-    totalCount: 42,
-    preview: "日頃よりご利用いただきありがとうございます。物価高騰に伴い、4月より月謝を改定させていただきます。",
-  },
-];
+import { useState } from "react";
+import { Send, Users, Trash2 } from "lucide-react";
+import { useStaff } from "@/components/AppShell";
+import { Field, inputClass, Notice, primaryButton, secondaryButton, Status } from "@/components/ui";
+import { api, db, messageOf, must } from "@/lib/db";
+import { useLoad } from "@/lib/useLoad";
 
-const templates = [
-  { id: 1, name: "休講連絡" },
-  { id: 2, name: "振替授業のご案内" },
-  { id: 3, name: "月謝のご請求" },
-  { id: 4, name: "発表会のご案内" },
-  { id: 5, name: "入会ご案内" },
-];
+interface Message { id: string; title: string; body: string; target_type: string; target_id: string | null; created_at: string }
+interface Template { id: string; name: string; title: string; body: string }
+interface Target { id: string; name: string; status: string; guardians: { auth_id: string | null }[]; class_enrollments: { class_id: string; left_at: string | null }[] }
 
 export default function MessagesPage() {
+  const { staff } = useStaff();
+  const { data, error, reload } = useLoad(async () => {
+    const [messages, templates, classes, students, reads] = await Promise.all([
+      must<Message[]>(db.from("messages").select("*").order("created_at", { ascending: false }).limit(100)),
+      must<Template[]>(db.from("message_templates").select("id, name, title, body").order("created_at")),
+      must<{ id: string; name: string }[]>(db.from("classes").select("id, name").order("day_of_week").order("start_time")),
+      must<Target[]>(db.from("students").select("id, name, status, guardians(auth_id), class_enrollments(class_id, left_at)").order("kana")),
+      api<Record<string, number>>("messages/reads").catch(() => null),
+    ]);
+    return { messages, templates, classes, students: students.filter((s) => s.status !== "withdrawn"), reads };
+  });
+  const [target, setTarget] = useState("all");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!data) return <Status error={error} />;
+
+  /** 宛先のうち、ポータルに登録済みで連絡が届く保護者の人数 */
+  const reach = (type: string, id: string | null) => data.students
+    .filter((s) => type === "all" || (type === "individual" ? s.id === id : s.class_enrollments.some((e) => !e.left_at && e.class_id === id)))
+    .reduce((n, s) => n + s.guardians.filter((g) => g.auth_id).length, 0);
+  const nameOf = (type: string, id: string | null) =>
+    type === "all" ? "全員" : (type === "class" ? data.classes : data.students).find((x) => x.id === id)?.name ?? "（削除済み）";
+  const [type, id = null] = target.split(":");
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setNotice(null);
+    try { await action(); } catch (e) { setNotice({ ok: false, text: messageOf(e) }); }
+    setBusy(false);
+  };
+  const send = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!confirm(`${nameOf(type, id)}（ポータル登録済みの保護者 ${reach(type, id)}名）に送りますか？`)) return;
+    run(async () => {
+      const m = await must<{ id: string }>(db.from("messages").insert({ studio_id: staff.studio_id, sender_id: staff.id, title: title.trim(), body: body.trim(), target_type: type, target_id: id }).select("id").single());
+      setTitle("");
+      setBody("");
+      try {
+        const { sent } = await api<{ sent: number }>("messages/notify", { messageId: m.id });
+        setNotice({ ok: true, text: `ポータルに掲載し、${sent}名にメールで知らせました` });
+      } catch (e) { setNotice({ ok: false, text: `ポータルには掲載しましたが、メールを送れませんでした: ${messageOf(e)}` }); }
+      await reload();
+    });
+  };
+  const saveTemplate = () => {
+    const name = prompt("テンプレートの名前", title)?.trim();
+    if (name) run(async () => {
+      await must(db.from("message_templates").insert({ studio_id: staff.studio_id, name, title: title.trim(), body: body.trim() }));
+      setNotice({ ok: true, text: "テンプレートを保存しました" });
+      await reload();
+    });
+  };
+  const removeTemplate = (t: Template) => {
+    if (confirm(`テンプレート「${t.name}」を削除しますか？`)) run(async () => { await must(db.from("message_templates").delete().eq("id", t.id)); await reload(); });
+  };
+
   return (
     <div className="p-8">
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">連絡</h1>
-          <p className="text-slate-400 text-sm mt-1">保護者への一斉・個別連絡</p>
-        </div>
-        <button className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors">
-          <Send size={16} />
-          新規メッセージ
-        </button>
-      </div>
-
-      <div className="grid grid-cols-3 gap-6">
-        {/* Message list */}
+      <h1 className="text-2xl font-bold text-slate-800">連絡</h1>
+      <p className="text-slate-400 text-sm mt-1 mb-8">保護者への一斉・個別連絡</p>
+      <div className="grid grid-cols-3 gap-6 items-start">
         <div className="col-span-2 space-y-4">
-          {messages.map((m) => {
-            const allRead = m.readCount === m.totalCount;
+          {data.messages.length === 0 && <p className="bg-white rounded-xl border border-slate-200 px-6 py-12 text-center text-sm text-slate-400">送った連絡はまだありません</p>}
+          {data.messages.map((m) => {
+            const total = reach(m.target_type, m.target_id);
+            const read = data.reads?.[m.id] ?? 0;
             return (
-              <div key={m.id} className="bg-white rounded-xl border border-slate-200 p-5 hover:border-slate-300 transition-colors cursor-pointer">
-                <div className="flex items-start justify-between gap-4 mb-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-slate-800 text-sm">{m.title}</p>
-                    <div className="flex items-center gap-3 mt-1">
-                      <span className="flex items-center gap-1 text-xs text-slate-400">
-                        <Users size={12} />
-                        {m.target}
-                      </span>
-                      <span className="text-xs text-slate-400">{m.sent}</span>
-                    </div>
-                  </div>
-                  <ChevronRight size={16} className="text-slate-400 shrink-0 mt-0.5" />
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed line-clamp-2 mb-3">{m.preview}</p>
-                <div className="flex items-center gap-2">
-                  {allRead ? (
-                    <CheckCheck size={14} className="text-indigo-500" />
-                  ) : (
-                    <Check size={14} className="text-slate-400" />
-                  )}
-                  <span className="text-xs text-slate-500">
-                    既読 <span className={`font-semibold ${allRead ? "text-indigo-600" : "text-slate-700"}`}>{m.readCount}</span> / {m.totalCount}名
-                  </span>
-                  <div className="flex-1 bg-slate-100 rounded-full h-1.5 ml-2">
-                    <div
-                      className={`h-1.5 rounded-full ${allRead ? "bg-indigo-500" : "bg-slate-400"}`}
-                      style={{ width: `${(m.readCount / m.totalCount) * 100}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
+              <details key={m.id} className="group bg-white rounded-xl border border-slate-200 p-5">
+                <summary className="cursor-pointer list-none">
+                  <p className="font-semibold text-slate-800 text-sm">{m.title}</p>
+                  <p className="flex items-center gap-3 mt-1 text-xs text-slate-400"><span className="flex items-center gap-1"><Users size={12} />{nameOf(m.target_type, m.target_id)}</span>{new Date(m.created_at).toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" })}</p>
+                  <p className="text-xs text-slate-500 leading-relaxed line-clamp-2 mt-3 group-open:hidden">{m.body}</p>
+                  <p className="text-xs text-slate-500 mt-3">{data.reads ? <>既読 <b>{read}</b> / {Math.max(total, read)}名</> : "既読数を読み込めませんでした"}</p>
+                </summary>
+                <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line my-3">{m.body}</p>
+              </details>
             );
           })}
         </div>
-
-        {/* Right: compose + templates */}
         <div className="space-y-6">
-          {/* Quick compose */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h2 className="font-semibold text-slate-800 mb-4">クイック送信</h2>
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-medium text-slate-500 block mb-1">送信先</label>
-                <select className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white">
-                  <option>全員（42名）</option>
-                  <option>初級ピアノ A</option>
-                  <option>初級ピアノ B</option>
-                  <option>中級ピアノ</option>
-                  <option>上級ピアノ</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-500 block mb-1">件名</label>
-                <input
-                  type="text"
-                  placeholder="件名を入力..."
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-500 block mb-1">本文</label>
-                <textarea
-                  rows={5}
-                  placeholder="メッセージを入力..."
-                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-                />
-              </div>
-              <button className="w-full bg-indigo-600 text-white py-2.5 rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2">
-                <Send size={14} />
-                送信する
-              </button>
-            </div>
-          </div>
-
-          {/* Templates */}
+          <form onSubmit={send} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+            <h2 className="font-semibold text-slate-800">新しい連絡</h2>
+            <Field label="送信先">
+              <select value={target} onChange={(e) => setTarget(e.target.value)} className={inputClass}>
+                <option value="all">全員</option>
+                <optgroup label="クラス">{data.classes.map((c) => <option key={c.id} value={`class:${c.id}`}>{c.name}</option>)}</optgroup>
+                <optgroup label="生徒">{data.students.map((s) => <option key={s.id} value={`individual:${s.id}`}>{s.name}</option>)}</optgroup>
+              </select>
+            </Field>
+            <p className="text-xs text-slate-400">届く保護者: {reach(type, id)}名（ポータル登録済みの人）</p>
+            <Field label="件名"><input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} /></Field>
+            <Field label="本文"><textarea required rows={6} maxLength={10000} value={body} onChange={(e) => setBody(e.target.value)} className={inputClass} /></Field>
+            <Notice notice={notice} />
+            <button type="submit" disabled={busy} className={`${primaryButton} w-full`}><Send size={14} />送信する</button>
+            <button type="button" disabled={busy || !title.trim() || !body.trim()} onClick={saveTemplate} className={`${secondaryButton} w-full`}>テンプレートに保存</button>
+          </form>
           <div className="bg-white rounded-xl border border-slate-200">
-            <div className="px-5 py-4 border-b border-slate-100">
-              <h2 className="font-semibold text-slate-800">テンプレート</h2>
-            </div>
+            <h2 className="px-5 py-4 border-b border-slate-100 font-semibold text-slate-800">テンプレート</h2>
+            {data.templates.length === 0 && <p className="px-5 py-4 text-xs text-slate-400">件名と本文を書いて「テンプレートに保存」を押すと、ここから呼び出せます。</p>}
             <div className="divide-y divide-slate-100">
-              {templates.map((t) => (
-                <button key={t.id} className="w-full flex items-center justify-between px-5 py-3 text-sm text-slate-700 hover:bg-slate-50 transition-colors">
-                  {t.name}
-                  <ChevronRight size={14} className="text-slate-400" />
-                </button>
+              {data.templates.map((t) => (
+                <div key={t.id} className="flex items-center">
+                  <button onClick={() => { setTitle(t.title); setBody(t.body); }} className="flex-1 text-left px-5 py-3 text-sm text-slate-700 hover:bg-slate-50">{t.name}</button>
+                  <button aria-label={`${t.name}を削除`} onClick={() => removeTemplate(t)} className="p-3 text-slate-300 hover:text-red-500"><Trash2 size={14} /></button>
+                </div>
               ))}
             </div>
           </div>

@@ -1,3 +1,6 @@
+const esc = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export function guardianInviteEmail({
   guardianName,
   studentName,
@@ -25,11 +28,11 @@ export function guardianInviteEmail({
     </div>
 
     <p style="color: #475569; font-size: 15px; line-height: 1.7; margin-bottom: 8px;">
-      ${guardianName} 様
+      ${esc(guardianName)} 様
     </p>
     <p style="color: #475569; font-size: 15px; line-height: 1.7; margin-bottom: 24px;">
-      <strong>${studioName}</strong>の保護者ポータルにご招待します。<br>
-      ポータルでは <strong>${studentName}</strong> さんの出席記録の確認、月謝の支払い、教室からのお知らせを受け取ることができます。
+      <strong>${esc(studioName)}</strong>の保護者ポータルにご招待します。<br>
+      ポータルでは <strong>${esc(studentName)}</strong> さんの出席記録の確認、月謝の支払い、教室からのお知らせを受け取ることができます。
     </p>
 
     <div style="text-align: center; margin: 32px 0;">
@@ -72,16 +75,16 @@ export function paymentReminderEmail({
 <head><meta charset="UTF-8"></head>
 <body style="font-family: 'Hiragino Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 20px;">
   <div style="max-width: 520px; margin: 0 auto; background: white; border-radius: 16px; padding: 40px; border: 1px solid #e2e8f0;">
-    <p style="color: #475569; font-size: 15px; line-height: 1.7; margin-bottom: 8px;">${guardianName} 様</p>
+    <p style="color: #475569; font-size: 15px; line-height: 1.7; margin-bottom: 8px;">${esc(guardianName)} 様</p>
     <p style="color: #475569; font-size: 15px; line-height: 1.7; margin-bottom: 24px;">
-      ${month}分の月謝が未払いとなっています。<br>
-      お支払い期日は <strong>${dueDate}</strong> です。
+      ${esc(month)}分の月謝が未払いとなっています。<br>
+      お支払い期日は <strong>${esc(dueDate)}</strong> です。
     </p>
 
     <div style="background: #f1f5f9; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
       <table style="width: 100%; border-collapse: collapse;">
-        <tr><td style="color: #64748b; font-size: 13px; padding: 4px 0;">生徒名</td><td style="color: #1e293b; font-weight: 600; text-align: right;">${studentName}</td></tr>
-        <tr><td style="color: #64748b; font-size: 13px; padding: 4px 0;">対象月</td><td style="color: #1e293b; font-weight: 600; text-align: right;">${month}</td></tr>
+        <tr><td style="color: #64748b; font-size: 13px; padding: 4px 0;">生徒名</td><td style="color: #1e293b; font-weight: 600; text-align: right;">${esc(studentName)}</td></tr>
+        <tr><td style="color: #64748b; font-size: 13px; padding: 4px 0;">対象月</td><td style="color: #1e293b; font-weight: 600; text-align: right;">${esc(month)}</td></tr>
         <tr><td style="color: #64748b; font-size: 13px; padding: 4px 0;">金額</td><td style="color: #1e293b; font-size: 20px; font-weight: 700; text-align: right;">¥${amount.toLocaleString()}</td></tr>
       </table>
     </div>
@@ -119,13 +122,13 @@ export function messageNotificationEmail({
 <head><meta charset="UTF-8"></head>
 <body style="font-family: 'Hiragino Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 20px;">
   <div style="max-width: 520px; margin: 0 auto; background: white; border-radius: 16px; padding: 40px; border: 1px solid #e2e8f0;">
-    <p style="color: #475569; font-size: 15px; margin-bottom: 16px;">${guardianName} 様</p>
+    <p style="color: #475569; font-size: 15px; margin-bottom: 16px;">${esc(guardianName)} 様</p>
     <p style="color: #475569; font-size: 15px; margin-bottom: 24px;">
-      ${studioName}から新しいお知らせが届いています。
+      ${esc(studioName)}から新しいお知らせが届いています。
     </p>
     <div style="border-left: 4px solid #4f46e5; padding: 12px 16px; margin-bottom: 24px; background: #f8f9ff; border-radius: 0 8px 8px 0;">
-      <p style="font-weight: 600; color: #1e293b; margin: 0 0 8px;">${messageTitle}</p>
-      <p style="color: #64748b; font-size: 13px; margin: 0;">${messagePreview}</p>
+      <p style="font-weight: 600; color: #1e293b; margin: 0 0 8px;">${esc(messageTitle)}</p>
+      <p style="color: #64748b; font-size: 13px; margin: 0;">${esc(messagePreview)}</p>
     </div>
     <div style="text-align: center;">
       <a href="${portalUrl}" style="display: inline-block; background: #4f46e5; color: white; text-decoration: none; padding: 14px 32px; border-radius: 12px; font-weight: 600; font-size: 15px;">

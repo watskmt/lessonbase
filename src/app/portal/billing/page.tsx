@@ -1,5 +1,11 @@
-import { createClient } from "@/lib/supabase/server";
-import { CheckCircle2, Clock, Download, CreditCard, ChevronRight, XCircle } from "lucide-react";
+"use client";
+
+import { useState } from "react";
+import { PayjpCardForm } from "@/components/portal/PayjpCardForm";
+import { usePortal } from "@/components/portal/PortalShell";
+import { Notice } from "@/components/ui";
+import { api, messageOf } from "@/lib/db";
+import { CheckCircle2, Clock, CreditCard, XCircle } from "lucide-react";
 import { formatJpy } from "@/lib/utils";
 
 const statusConfig = {
@@ -8,24 +14,24 @@ const statusConfig = {
   failed:  { label: "引落失敗", icon: XCircle,      class: "text-red-600 bg-red-50" },
 };
 
-export default async function PortalBillingPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+export default function PortalBillingPage() {
+  const { portal: { invoices, guardian, studio }, reload } = usePortal();
+  const [editingCard, setEditingCard] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const pay = async (invoiceId: string, label: string) => {
+    if (!confirm(`登録済みのカードで ${label} を支払いますか？`)) return;
+    setBusy(true);
+    try {
+      await api("portal/pay", { invoiceId });
+      setNotice({ ok: true, text: "お支払いが完了しました" });
+    } catch (e) { setNotice({ ok: false, text: messageOf(e) }); }
+    await reload();
+    setBusy(false);
+  };
 
-  const { data: guardian } = await supabase
-    .from("guardians")
-    .select("id, payjp_customer_id")
-    .eq("auth_id", user!.id)
-    .single();
-
-  const { data: invoices } = await supabase
-    .from("invoices")
-    .select("*, billing_periods(year, month)")
-    .eq("guardian_id", guardian?.id ?? "")
-    .order("created_at", { ascending: false });
-
-  const pending = (invoices ?? []).filter(i => i.status === "pending" || i.status === "failed");
-  const paid = (invoices ?? []).filter(i => i.status === "paid");
+  const pending = invoices.filter(i => i.status === "pending" || i.status === "failed");
+  const paid = invoices.filter(i => i.status === "paid");
 
   return (
     <div className="space-y-5">
@@ -34,12 +40,14 @@ export default async function PortalBillingPage() {
         <p className="text-slate-400 text-sm mt-0.5">月謝・請求の確認</p>
       </div>
 
+      <Notice notice={notice} />
+
       {/* 未払い・失敗 */}
       {pending.length > 0 && (
         <div className="space-y-3">
           <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">お支払い待ち</h2>
           {pending.map((inv) => {
-            const period = inv.billing_periods as { year: number; month: number } | null;
+            const period = inv.billing_periods;
             const monthLabel = period ? `${period.year}年${period.month}月` : "";
             const cfg = statusConfig[inv.status as keyof typeof statusConfig] ?? statusConfig.pending;
             return (
@@ -58,10 +66,14 @@ export default async function PortalBillingPage() {
                   <p className="text-2xl font-bold text-slate-800">{formatJpy(inv.amount)}</p>
                   {inv.due_date && <p className="text-xs text-slate-400">期日: {inv.due_date}</p>}
                 </div>
-                <button className="w-full bg-indigo-600 text-white py-3 rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2">
-                  <CreditCard size={14} />
-                  今すぐ支払う
-                </button>
+                {guardian.hasCard && studio.publicKey ? (
+                  <button disabled={busy} onClick={() => pay(inv.id, `${inv.description}（${formatJpy(inv.amount)}）`)} className="w-full bg-indigo-600 text-white py-3 rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
+                    <CreditCard size={14} />
+                    カードで支払う
+                  </button>
+                ) : (
+                  <p className="text-xs text-slate-500">{studio.publicKey ? "カードを登録すると、ここから支払えます。" : "お支払い方法は教室にご確認ください。"}</p>
+                )}
               </div>
             );
           })}
@@ -77,18 +89,26 @@ export default async function PortalBillingPage() {
             </div>
             <div>
               <p className="text-xs text-slate-400">登録カード</p>
-              {guardian?.payjp_customer_id ? (
+              {guardian.hasCard ? (
                 <p className="font-semibold text-slate-800 text-sm">カード登録済み</p>
               ) : (
                 <p className="font-semibold text-slate-500 text-sm">カード未登録</p>
               )}
             </div>
           </div>
-          <button className="text-xs text-indigo-600 font-medium flex items-center gap-1">
-            変更 <ChevronRight size={12} />
-          </button>
+          {studio.publicKey && (
+            <button onClick={() => setEditingCard(!editingCard)} className="text-xs text-indigo-600 font-medium">
+              {editingCard ? "閉じる" : guardian.hasCard ? "変更" : "登録"}
+            </button>
+          )}
         </div>
       </div>
+
+      {editingCard && studio.publicKey && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4">
+          <PayjpCardForm publicKey={studio.publicKey} onSuccess={reload} />
+        </div>
+      )}
 
       {/* 支払い履歴 */}
       {paid.length > 0 && (
@@ -96,7 +116,7 @@ export default async function PortalBillingPage() {
           <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">支払い履歴</h2>
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden divide-y divide-slate-100">
             {paid.map((inv) => {
-              const period = inv.billing_periods as { year: number; month: number } | null;
+              const period = inv.billing_periods;
               const monthLabel = period ? `${period.year}年${period.month}月` : "";
               const paidAt = inv.paid_at
                 ? new Date(inv.paid_at).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" })
@@ -112,10 +132,6 @@ export default async function PortalBillingPage() {
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm font-semibold text-slate-800">{formatJpy(inv.amount)}</p>
-                    <button className="text-xs text-indigo-600 flex items-center gap-1 mt-0.5">
-                      <Download size={10} />
-                      領収書
-                    </button>
                   </div>
                 </div>
               );
@@ -124,7 +140,7 @@ export default async function PortalBillingPage() {
         </div>
       )}
 
-      {invoices?.length === 0 && (
+      {invoices.length === 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 px-5 py-8 text-center text-slate-400 text-sm">
           支払い履歴はまだありません
         </div>

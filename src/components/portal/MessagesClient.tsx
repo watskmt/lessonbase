@@ -1,21 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { ChevronLeft, CheckCheck } from "lucide-react";
-import { markMessageRead } from "@/actions/messages";
+import { usePortal } from "@/components/portal/PortalShell";
+import { api } from "@/lib/db";
 
-export interface MessageItem {
-  id: string;
-  title: string;
-  body: string;
-  created_at: string;
-  isRead: boolean;
-}
-
-export function MessagesClient({ messages }: { messages: MessageItem[] }) {
+export function MessagesClient() {
+  const { portal: { messages }, reload } = usePortal();
   const [selected, setSelected] = useState<string | null>(null);
   const [localRead, setLocalRead] = useState<Set<string>>(new Set());
-  const [, startTransition] = useTransition();
 
   const message = messages.find(m => m.id === selected);
   const unread = messages.filter(m => !m.isRead && !localRead.has(m.id)).length;
@@ -24,7 +17,7 @@ export function MessagesClient({ messages }: { messages: MessageItem[] }) {
     setSelected(id);
     if (!isRead && !localRead.has(id)) {
       setLocalRead(prev => new Set([...prev, id]));
-      startTransition(() => { markMessageRead(id); });
+      api("portal/read", { messageId: id }).then(reload).catch(() => {});
     }
   };
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { api, messageOf } from "@/lib/db";
 import { CreditCard, CheckCircle2, Loader2 } from "lucide-react";
 
 declare global {
@@ -78,15 +79,10 @@ export function PayjpCardForm({ publicKey, onSuccess }: PayjpCardFormProps) {
 
     if (result.id) {
       // トークンをサーバーに送って Customer に登録
-      const res = await fetch("/api/payjp/register-card", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tokenId: result.id }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.error ?? "カード登録に失敗しました");
+      try {
+        await api("portal/card", { tokenId: result.id });
+      } catch (e) {
+        setError(messageOf(e));
         setLoading(false);
         return;
       }
