@@ -82,3 +82,5 @@
 - 保護者の RLS の見直しと、秘密キーの列をブラウザから読めなくすること（Supabase の SQL Editor での実行が必要）
 - 講師の追加、パスワードの再設定、領収書、自動催促、兄弟の対応
 - 実際の PAY.JP（テスト用キー）でのカード登録と決済の確認。手元では PAY.JP をまねたもので確認した
+- メールの送信元 `noreply@lessonbase.app` の確認。lessonbase.app に Resend 用の DNS 設定が見当たらず、招待・連絡・リマインドのメールは届かない可能性が高い
+- Supabase の Authentication → URL Configuration の Redirect URLs に `https://lessonbase.amtech-service.com/auth/callback` があるかの確認。ないと保護者のログインリンクが正しく戻らない
