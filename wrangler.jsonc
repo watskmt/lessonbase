@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lessonbase",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-22",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "observability": { "enabled": true },
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "vars": { "NEXT_PUBLIC_APP_URL": "https://lessonbase.amtech-service.com" },
+  "routes": [{ "pattern": "lessonbase.amtech-service.com", "custom_domain": true }]
+}
